@@ -37,6 +37,7 @@ PWA personal para registrar el día (ánimo/energía, sueño, agua, comidas con 
 - Alternativa sin cuenta: enlace `#sync=código`, tabla `public.mi_energia_sync` y funciones `mi_energia_get` / `mi_energia_put` / `mi_energia_delete` (revocar).
 - Acceso para un asistente (IA): con Google activo, `S.settings.assistCode` guarda un código de enlace; cada sincronización combina también esa copia, así lo que cambie el asistente llega a todos los dispositivos. Las instrucciones para el asistente están en `ASSISTANT.md` (público; nunca pongas ahí el código). Si cambias el formato de los datos, actualiza `ASSISTANT.md`.
 - Cada día y sección de ajustes guarda la hora de su último cambio en `S._u`; al combinar gana el más reciente. `S.ui` (secciones abiertas) es de cada dispositivo y no se sincroniza.
+- Varias personas pueden usar la app, cada una con su cuenta. `sync.owner` (en `energia.sync`) es la cuenta dueña de los datos del dispositivo; si entra otra, `switchAccount` aparta los anteriores en `energia.v1@<id>` y recarga. Nunca combines datos de cuentas distintas.
 - Cliente OAuth de Google "Mi Energía web" en el proyecto de Google Cloud `mi-energia-515005` (modo prueba).
 - La llave publishable de Supabase en `sync.js` es pública a propósito; nunca pongas secretos (service role, secreto de OAuth) en el código.
 

@@ -15,6 +15,9 @@ let sync = {};
 try { sync = JSON.parse(localStorage.getItem(SYNC_STORE)) || {}; } catch (e) { sync = {}; }
 function saveSync() { try { localStorage.setItem(SYNC_STORE, JSON.stringify(sync)); } catch (e) { /* sin espacio */ } }
 let syncStatus = '';
+// Al volver de la pantalla de Google la dirección trae ?code=…; se revisa antes de que Supabase la limpie
+const fromGoogle = /[?&]code=/.test(location.search);
+let switching = false; // true mientras se cambia de cuenta: no se guarda ni se sincroniza nada
 
 // Cliente de Supabase (cargado desde el CDN; sin internet al abrir, la app funciona sin sincronizar)
 const sb = window.supabase?.createClient(SYNC_URL, SYNC_KEY, {
@@ -79,7 +82,7 @@ function syncReady() { return !!(SYNC_URL && SYNC_KEY); }
 // Leer / guardar el estado en el servidor. Destino: { kind: 'google' } o { kind: 'link', code }
 async function remoteGet(t) {
   if (t.kind === 'google') {
-    const { data, error } = await sb.from('mi_energia_user_data').select('data').maybeSingle();
+    const { data, error } = await sb.from('mi_energia_user_data').select('data').eq('user_id', session.user.id).maybeSingle();
     if (error) throw error;
     return data?.data ?? null;
   }
@@ -112,7 +115,7 @@ function setSyncStatus(s) {
 
 let syncing = null, syncAgain = false;
 async function syncNow() {
-  if (!syncMode() || !syncReady()) return;
+  if (switching || !syncMode() || !syncReady()) return;
   if (syncing) { syncAgain = true; return syncing; }
   syncing = (async () => {
     setSyncStatus('Sincronizando…');
@@ -123,6 +126,7 @@ async function syncNow() {
       const pulled = [];
       const pull = async t => {
         const remote = await remoteGet(t);
+        if (switching) throw new Error('cambio de cuenta');
         pulled.push({ t, remote });
         if (remote) merged = mergeState(merged, remote);
       };
@@ -140,6 +144,7 @@ async function syncNow() {
       takeSnap();
       const { ui, ...payload } = merged;
       for (const { t, remote } of pulled) {
+        if (switching) return;
         if (!remote || strip(remote) !== strip(payload)) await remotePut(t, payload);
       }
       sync.last = Date.now(); saveSync();
@@ -154,6 +159,42 @@ async function syncNow() {
     }
   })();
   return syncing;
+}
+
+// Cada cuenta tiene sus propios datos en el dispositivo. sync.owner es la cuenta dueña de lo que está
+// en STORE; si entra otra, lo anterior se aparta (energia.v1@cuenta) y nunca se combina.
+const stashKey = id => `${STORE}@${id || 'sin-cuenta'}`;
+function switchAccount(uid) {
+  switching = true;
+  clearTimeout(syncTimer);
+  try {
+    localStorage.setItem(stashKey(sync.owner), JSON.stringify(S));
+    const mine = localStorage.getItem(stashKey(uid));
+    if (mine) localStorage.setItem(STORE, mine); else localStorage.removeItem(STORE);
+    localStorage.removeItem(stashKey(uid));
+    localStorage.setItem(SYNC_STORE, JSON.stringify({ owner: uid }));
+  } catch (e) {
+    // Sin espacio para apartar los datos: mejor no entrar que mezclarlos o perderlos
+    switching = false;
+    session = null;
+    sb.auth.signOut({ scope: 'local' });
+    alert('No hay espacio en este dispositivo para cambiar de cuenta. Tus datos no se modificaron.');
+    return;
+  }
+  location.replace(location.origin + location.pathname);
+}
+// Devuelve true si hay que esperar porque se está cambiando de cuenta
+function claimDevice(uid) {
+  let stored = {};
+  try { stored = JSON.parse(localStorage.getItem(SYNC_STORE)) || {}; } catch (e) { /* se usa lo que hay en memoria */ }
+  // Otra pestaña ya cambió de cuenta: solo hay que volver a cargar
+  if (stored.owner === uid && sync.owner && sync.owner !== uid) { switching = true; location.reload(); return true; }
+  if (sync.owner === uid) return false;
+  const foreign = sync.owner || (fromGoogle && Object.values(S.days).some(hasData)
+    && !confirm('Este dispositivo ya tiene registros guardados.\n\n¿Son tuyos?\n\nAceptar: se agregan a tu cuenta.\nCancelar: empiezas con tus propios datos, sin mezclarlos.'));
+  if (foreign) { switchAccount(uid); return true; }
+  sync.owner = uid; saveSync();
+  return false;
 }
 
 let syncTimer = null;
@@ -213,7 +254,7 @@ function syncCard() {
     <h2>☁️ Sincronizar dispositivos<span class="sub">activa</span></h2>
     <p style="margin-top:0">Conectado con Google como <b>${esc(session.user.email || '')}</b></p>
     <p class="muted" id="sync-status">${esc(syncStatusText())}</p>
-    <p class="muted">En tu otro dispositivo abre la app y entra con la misma cuenta de Google. Solo tú puedes ver tus datos.</p>
+    <p class="muted">En tu otro dispositivo abre la app y entra con la misma cuenta de Google. Solo tú puedes ver tus datos. Si otra persona usa la app, entra con su propia cuenta y sus datos quedan aparte.</p>
     <div class="row">
       <button data-act="sync-now">🔄 Sincronizar ahora</button>
       <button class="link danger" data-act="sync-logout">Cerrar sesión</button>
@@ -260,7 +301,7 @@ function syncCard() {
 function linkSync(code) {
   code = String(code).trim().replace(/^.*#sync=/, '');
   if (!/^[a-z0-9]{16,}$/.test(code)) return toast('Ese enlace o código no es válido');
-  sync = { code }; saveSync();
+  sync = { code, owner: sync.owner }; saveSync();
   toast('Dispositivo vinculado ✓ Combinando tus datos…');
   syncNow().then(() => render());
 }
@@ -270,7 +311,7 @@ document.addEventListener('click', e => {
   if (!el) return;
   switch (el.dataset.act) {
     case 'sync-on':
-      sync = { code: newSyncCode() }; saveSync();
+      sync = { code: newSyncCode(), owner: sync.owner }; saveSync();
       syncNow().then(() => render());
       render(); toast('Sincronización activada ✓');
       return;
@@ -278,7 +319,7 @@ document.addEventListener('click', e => {
     case 'sync-now': syncNow(); return;
     case 'sync-google':
       if (!sb) return toast('Necesitas internet para entrar con Google');
-      sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } })
+      sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } } })
         .then(({ error }) => { if (error) toast('No se pudo abrir Google: ' + error.message); });
       return;
     case 'sync-logout':
@@ -312,7 +353,7 @@ document.addEventListener('click', e => {
       else navigator.clipboard.writeText(syncLink()).then(() => toast('Enlace copiado ✓'), () => toast('Selecciona y copia el enlace'));
       return;
     case 'sync-off':
-      if (confirm('¿Desvincular este dispositivo? Tus datos se quedan aquí, pero dejarán de sincronizarse.')) { sync = {}; saveSync(); syncStatus = ''; render(); }
+      if (confirm('¿Desvincular este dispositivo? Tus datos se quedan aquí, pero dejarán de sincronizarse.')) { sync = { owner: sync.owner }; saveSync(); syncStatus = ''; render(); }
       return;
   }
 });
@@ -333,10 +374,11 @@ checkSyncHash();
 if (sb) {
   sb.auth.onAuthStateChange((event, s) => {
     const was = session?.user?.id;
+    if (switching || (s && s.user.id !== was && claimDevice(s.user.id))) return;
     session = s;
     if (s && s.user.id !== was) {
       // Al entrar con Google: lo del enlace (si había) ya está en este dispositivo y se sube a tu cuenta
-      if (sync.code) { sync = { last: sync.last }; saveSync(); }
+      if (sync.code) { sync = { last: sync.last, owner: sync.owner }; saveSync(); }
       if (event === 'SIGNED_IN') toast('Conectado con Google ✓ Combinando tus datos…');
       syncNow().then(() => render());
     } else if (!s && was) render();

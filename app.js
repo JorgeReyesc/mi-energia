@@ -2,7 +2,7 @@
 
 // ---------- Constantes ----------
 const STORE = 'energia.v1';
-const APP_VERSION = '18'; // igual que CACHE en sw.js
+const APP_VERSION = '19'; // igual que CACHE en sw.js
 const DEFAULT_SETTINGS = {
   waterGoal: 2000, glassMl: 250, sleepGoal: 7.5,
   supplements: ['Multivitamínico', 'Vitamina D', 'Magnesio', 'Omega 3'],
@@ -195,6 +195,7 @@ const draft = {
 };
 
 function save() {
+  if (typeof switching !== 'undefined' && switching) return; // cambiando de cuenta (sync.js)
   // Sincronización (sync.js): marca qué cambió y programa el envío
   if (typeof stampChanges === 'function') { stampChanges(); scheduleSync(); }
   try { localStorage.setItem(STORE, JSON.stringify(S)); }
