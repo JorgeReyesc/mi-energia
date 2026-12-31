@@ -44,6 +44,20 @@ curl -s -X POST https://utclwftzsyjrxplzdalt.supabase.co/rest/v1/rpc/mi_energia_
   -d '{"p_key":"<código>"}'
 ```
 
+### Con el código en un encabezado
+
+Si guardas el código en un almacenamiento seguro que lo manda como encabezado (y no puedes ponerlo en el cuerpo), usa estas dos funciones con el encabezado `X-Mi-Energia-Key: <código>`, además de `apikey` y `Content-Type`:
+
+```
+POST /rest/v1/rpc/mi_energia_assist_get
+{}
+
+POST /rest/v1/rpc/mi_energia_assist_put
+{"p_data": <estado completo>}
+```
+
+Hacen lo mismo que `mi_energia_get` y `mi_energia_put`, pero responden con un error claro si falta el encabezado o si el código no se reconoce. En el almacenamiento seguro va **solo el código**, sin `Bearer` ni otro texto. No mandes `p_key` a estas funciones.
+
 ## Cómo modificar sin perder datos
 
 Los dispositivos del usuario combinan su copia con la tuya: **por cada día y cada sección gana el cambio con la hora más reciente** en `_u`.
@@ -53,7 +67,7 @@ Los dispositivos del usuario combinan su copia con la tuya: **por cada día y ca
    - Si creas un día nuevo, escríbelo **completo**, con todos los campos del ejemplo de abajo (listas vacías `[]`, `supps: {}`, números en `0`, `screens: false`, `notes: ""`), aunque solo vayas a llenar uno.
    - Si el día ya existe, agrega o cambia dentro de él; no lo reemplaces por un objeto con menos campos.
 3. Por cada día que cambies, pon la hora actual en milisegundos: `_u["d:AAAA-MM-DD"] = Date.now()`. Si cambias una sección, igual: `_u["settings"]`, `_u["recipes"]`, `_u["customFoods"]`, `_u["caffProducts"]`, `_u["experiments"]`.
-4. **Guarda** el estado completo con `mi_energia_put`.
+4. **Guarda** el estado completo con `mi_energia_put` (o `mi_energia_assist_put`).
 5. Los cambios aparecen en los dispositivos del usuario la próxima vez que abran la app (o en segundos si la tienen abierta).
 
 Si no actualizas `_u`, tu cambio se pierde en la siguiente sincronización.

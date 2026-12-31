@@ -238,6 +238,7 @@ Instrucciones técnicas (API, formato de datos y reglas para modificar): ${locat
 Resumen:
 - Leer: POST ${SYNC_URL}/rest/v1/rpc/mi_energia_get con encabezados apikey: ${SYNC_KEY} y Content-Type: application/json, cuerpo {"p_key":"${code}"}
 - Guardar: POST ${SYNC_URL}/rest/v1/rpc/mi_energia_put con cuerpo {"p_key":"${code}","p_data":<estado completo>}
+- Si guardas el código en un almacenamiento seguro que lo manda como encabezado: usa X-Mi-Energia-Key con mi_energia_assist_get (cuerpo {}) y mi_energia_assist_put (cuerpo {"p_data":<estado completo>}).
 - Antes de guardar, vuelve a leer, cambia solo lo necesario y pon la hora actual (milisegundos) en _u de cada día o sección que modifiques; si no, tu cambio se pierde al sincronizar.
 - Haz cambios solo cuando yo te lo pida.`;
 }
